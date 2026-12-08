@@ -268,16 +268,21 @@ export const createTransform = (
   /**
    * Determines if a field is a relationship field by checking for a references property.
    *
-   * Relationship fields in the schema have a 'references' property that points to another model.
-   * This function checks if this property exists to identify relationship fields.
+   * Relationship fields in the schema have a 'references' property that points to another model's id.
+   * A 'references' property that points to another column of that model is not a relationship:
+   * the field holds that column's value, not a document ID.
    *
    * @param fieldKey - The key of the field to check in the schema
    * @param schemaFields - Object containing all fields from the schema for a specific model
-   * @returns True if the field is a relationship field (has references), false otherwise
+   * @returns True if the field references another model's id, false otherwise
    *
    * @example
-   * // If schema.user.fields.posts has { references: {} }
-   * isRelationshipField('posts', schema.user.fields) // Returns true
+   * // If schema.session.fields.userId has { references: { model: 'user', field: 'id' } }
+   * isRelationshipField('userId', schema.session.fields) // Returns true
+   *
+   * @example
+   * // If schema.oauthConsent.fields.clientId has { references: { model: 'oauthClient', field: 'clientId' } }
+   * isRelationshipField('clientId', schema.oauthConsent.fields) // Returns false
    *
    * @example
    * // If schema.user.fields.email has no references property
@@ -287,8 +292,13 @@ export const createTransform = (
     fieldKey: string,
     schemaFields: Record<string, DBFieldAttribute>
   ): boolean {
-    // A field is a relationship field if it has a 'references' property defined
-    return schemaFields[fieldKey]?.references !== undefined;
+    // A field is a relationship field if it references another model's id.
+    // A reference to any other column (e.g. oauth-provider's
+    // oauthConsent.clientId -> oauthClient.clientId) holds that column's
+    // value, not a document ID, so it must not be converted to one.
+    const references = schemaFields[fieldKey]?.references;
+    if (references === undefined) return false;
+    return references.field === undefined || references.field === "id";
   }
   /**
    * Extracts a single ID value from a Payload where clause if it represents a simple ID query.

@@ -459,6 +459,107 @@ describe("Transform Layer", () => {
       // email is not a relationship field — should remain a string
       expect(result.email).toEqual({ equals: "test@test.com" });
     });
+
+    // A reference to a column other than id (as @better-auth/oauth-provider's
+    // oauthConsent.clientId -> oauthClient.clientId) is not a document ID.
+    describe("references to a column other than id", () => {
+      const optionsWithColumnReference: BetterAuthOptions = {
+        ...minimalOptions,
+        plugins: [
+          {
+            id: "column-reference",
+            schema: {
+              oauthClient: {
+                modelName: "oauthClients",
+                fields: {
+                  clientId: { type: "string", unique: true }
+                }
+              },
+              oauthConsent: {
+                modelName: "oauthConsents",
+                fields: {
+                  clientId: {
+                    type: "string",
+                    references: { model: "oauthClient", field: "clientId" }
+                  },
+                  userId: {
+                    type: "string",
+                    references: { model: "user", field: "id" }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      };
+
+      function payloadWithConsents(): BasePayload {
+        const payload = defaultMockPayload();
+        return {
+          ...payload,
+          collections: {
+            ...payload.collections,
+            oauthClients: mockCollection("oauthClients", "oauthClient", [
+              { name: "id", type: "number" },
+              { name: "clientId", type: "text" }
+            ]),
+            oauthConsents: mockCollection("oauthConsents", "oauthConsent", [
+              { name: "id", type: "number" },
+              { name: "clientId", type: "text" },
+              { name: "userId", type: "relationship", relationTo: "users" }
+            ])
+          }
+        } as unknown as BasePayload;
+      }
+
+      it("keeps the referenced column's value in WHERE when idType is number", () => {
+        const transform = createTransform(optionsWithColumnReference, false);
+
+        const result = transform.convertWhereClause({
+          idType: "number",
+          model: "oauthConsent" as any,
+          where: [{ field: "clientId", value: "kXjHfAqoNcBEfBxZ" }],
+          payload: payloadWithConsents()
+        });
+
+        expect(result.clientId).toEqual({ equals: "kXjHfAqoNcBEfBxZ" });
+      });
+
+      it("still converts a reference to id next to it", () => {
+        const transform = createTransform(optionsWithColumnReference, false);
+
+        const result = transform.convertWhereClause({
+          idType: "number",
+          model: "oauthConsent" as any,
+          where: [
+            { field: "clientId", value: "kXjHfAqoNcBEfBxZ", connector: "AND" },
+            { field: "userId", value: "7", connector: "AND" }
+          ],
+          payload: payloadWithConsents()
+        });
+
+        expect(result).toEqual({
+          AND: [
+            { clientId: { equals: "kXjHfAqoNcBEfBxZ" } },
+            { userId: { equals: 7 } }
+          ]
+        });
+      });
+
+      it("keeps the referenced column's value on input when idType is number", () => {
+        const transform = createTransform(optionsWithColumnReference, false);
+
+        const result = transform.transformInput({
+          data: { clientId: "kXjHfAqoNcBEfBxZ", userId: "7" },
+          model: "oauthConsent" as any,
+          idType: "number",
+          payload: payloadWithConsents()
+        });
+
+        expect(result.clientId).toBe("kXjHfAqoNcBEfBxZ");
+        expect(result.userId).toBe(7);
+      });
+    });
   });
 
   describe("singleIdQuery", () => {
